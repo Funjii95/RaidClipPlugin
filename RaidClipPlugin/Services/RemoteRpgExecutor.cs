@@ -115,7 +115,12 @@ internal sealed partial class RemoteRpgExecutor(ViewerPointStore points,Func<Min
         if(e.Intent.Kind=="inventory" && e.Intent.Arguments.TryGetProperty("offset",out var offset)){
             var items=account.Rpg.Inventory;
             var page=items.Skip(int.Parse(offset.GetString()!)).Take(40).ToArray();
-            return new(true,"read","Beute geladen.",JsonSerializer.Serialize(new{items=page,total=items.Count,revision=account.UpdatedAt}));
+            while(true){
+                var response=new ActionOutcome(true,"read","Beute geladen.",JsonSerializer.Serialize(new{items=page,total=items.Count,revision=account.UpdatedAt}));
+                if(JsonSerializer.SerializeToUtf8Bytes(response).Length<=ActionResultLimits.MaximumOutcomeBytes)return response;
+                if(page.Length<=1)return new(false,"item_too_large","Das Item ist zu groß für die Übertragung.");
+                page=page.Take(page.Length/2).ToArray();
+            }
         }
         if(e.Intent.Kind is "status" or "inventory" or "sets" or "perks"){
             var projection=SnapshotValidation.ValidateLocalSource(new(1,channel,e.UserId,1,Guid.NewGuid(),DateTimeOffset.UtcNow,SnapshotKind.Upsert,JsonSerializer.Serialize(account)),channel).AccountJson!;

@@ -67,6 +67,9 @@ public static class SnapshotValidation
         foreach (var item in inventory)
         {
             if (item is not JsonObject obj) throw new InvalidDataException("Invalid inventory item.");
+            // Every individual item must fit into a remote inventory response.
+            if (JsonSerializer.SerializeToUtf8Bytes(obj.ToJsonString()).Length > ActionResultLimits.MaximumOutcomeBytes - 16384)
+                throw new InvalidDataException("Individual inventory item too large.");
             if (worn.Contains(obj["InstanceId"]?.ToString()) || obj["Collector"] != null && obj["Slot"] == null)
                 pinned.Add(obj);
             else { recent.Enqueue(obj); if (recent.Count > 100) recent.Dequeue(); }
