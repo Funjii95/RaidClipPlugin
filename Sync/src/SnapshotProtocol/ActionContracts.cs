@@ -39,6 +39,11 @@ public static class RpgIntents
         if(intent.ActionId==Guid.Empty || !(Supported.Contains(intent.Kind)||IsAdmin(intent.Kind)) || intent.Arguments.ValueKind!=JsonValueKind.Object)
             throw new ArgumentException("Unsupported RPG intent.");
         string[] required=intent.Kind switch {"selectRole"=>["role"],"startQuest" or "claimQuest"=>["questId"],"selectBoss"=>["bossId"],"compareEquipment"=>["instanceId","slot"],"selectZone"=>["activity","zoneId"],"adminDivine"=>["operation","targetUserId"],"adminZoneDebug"=>["zoneId","operation","enemyIndex","value"],"upgradeItem" or "refineItem"=>["instanceId","expectedLevel"],"learnTalent"=>["talentId","expectedRank","catalogVersion"],"openShells"=>["count"],"equip"=>["instanceId"],"unequip"=>["slot"],"buyPerk"=>["perkId"],"dive" or "fish"=>["stake"],"craft" or "eat"=>["recipeId"],"preview"=>["stake","fishingStake"],"casino"=>["game","stake","choice"],"itemlock" or "favorite"=>["instanceId","enabled"],"salvagePreview"=>["instanceId"],"salvageBatch"=>["selection"],"salvageConfirm" or "salvageCancel"=>["token"],"community"=>["game","operation","eventId","stake","target"],_=>[]};
+        if(intent.Kind=="inventory" && intent.Arguments.TryGetProperty("offset",out var offset)){
+            if(offset.ValueKind!=JsonValueKind.String || !int.TryParse(offset.GetString(),out var start) || start<0)
+                throw new ArgumentException("Invalid inventory offset.");
+            required=["offset"];
+        }
         if(intent.Kind=="party"){if(!intent.Arguments.TryGetProperty("operation",out var op)||op.ValueKind!=JsonValueKind.String)throw new ArgumentException("Missing party operation.");required=op.GetString() switch{"create" or "leave" or "disband"=>["operation"],"invite" when intent.Arguments.TryGetProperty("targetLogin",out _)=>["operation","targetLogin"],"invite" or "kick" or "transfer"=>["operation","targetUserId"],"accept" or "decline"=>["operation","invitationId"],_=>throw new ArgumentException("Invalid party operation.")};}
         if(intent.Kind=="partyCombat"){
             if(!intent.Arguments.TryGetProperty("operation",out var combatOp)||combatOp.ValueKind!=JsonValueKind.String)throw new ArgumentException("Missing combat operation.");

@@ -48,9 +48,37 @@ public static class SnapshotValidation
     {
         if (message.Kind == SnapshotKind.Delete) return Validate(message, trustedChannelId);
         var json = message.AccountJson ?? throw new InvalidDataException("Missing account.");
-        if (Encoding.UTF8.GetByteCount(json) > 16 * 1024 * 1024)
-            throw new InvalidDataException("Local snapshot source too large.");
-        return Validate(message with { AccountJson = Project(json, message.UserId) }, trustedChannelId);
+        // The plugin owns the complete inventory. Only the public view is windowed.
+        if (Encoding.UTF8.GetByteCount(json) < MaxMessageBytes)
+        {
+            var full = message with { AccountJson = Project(json, message.UserId) };
+            if (JsonSerializer.SerializeToUtf8Bytes(full).Length <= MaxMessageBytes - 8192)
+                return Validate(full, trustedChannelId);
+        }
+        using var source = JsonDocument.Parse(json);
+        RejectDuplicateProperties(source.RootElement);
+        var options = new JsonNodeOptions { PropertyNameCaseInsensitive = true };
+        var account = JsonNode.Parse(json, options)!.AsObject();
+        if (account["Rpg"] is not JsonObject profile || profile["Inventory"] is not JsonArray inventory)
+            return Validate(message with { AccountJson = Project(json, message.UserId) }, trustedChannelId);
+        var worn = (profile["Equipment"] as JsonObject)?.Select(x => x.Value?.ToString()).ToHashSet() ?? [];
+        var pinned = new List<JsonNode>();
+        var recent = new Queue<JsonNode>();
+        foreach (var item in inventory)
+        {
+            if (item is not JsonObject obj) throw new InvalidDataException("Invalid inventory item.");
+            if (worn.Contains(obj["InstanceId"]?.ToString()) || obj["Collector"] != null && obj["Slot"] == null)
+                pinned.Add(obj);
+            else { recent.Enqueue(obj); if (recent.Count > 100) recent.Dequeue(); }
+        }
+        while (true)
+        {
+            profile["Inventory"] = new JsonArray(pinned.Concat(recent).Select(i => i.DeepClone()).ToArray());
+            var view = message with { AccountJson = Project(account.ToJsonString(), message.UserId) };
+            if (JsonSerializer.SerializeToUtf8Bytes(view).Length <= MaxMessageBytes - 8192 || recent.Count == 0)
+                return Validate(view, trustedChannelId);
+            for (int n = (recent.Count + 1) / 2; n > 0; n--) recent.Dequeue();
+        }
     }
 
     public static ValidatedSnapshot Validate(SnapshotMessage message, string trustedChannelId)

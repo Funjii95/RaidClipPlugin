@@ -85,6 +85,24 @@ public sealed class RemoteActionTests(ITestOutputHelper output) : IDisposable
         var series=(await points.GetProfileAsync("1001",default)).Entry.Rpg.DiveSeries!;Assert.NotEqual("active",series.Status);Assert.True(series.Completed>0);
         using var response=JsonDocument.Parse(start.DataJson!);Assert.Equal(series.Status,response.RootElement.GetProperty("profile").GetProperty("Rpg").GetProperty("DiveSeries").GetProperty("Status").GetString());
     }
+    [Fact] public async Task Overflow_keeps_every_drop_and_supports_reading_old_and_new_items()
+    {
+        var executor=await SeedAsync();
+        await points!.ApplyRpgAsync("1001","SYNTHETIC","overflow",a=>{
+            for(int i=0;i<850;i++)a.Rpg.Inventory.Add(new(){InstanceId="loot-"+i,ItemId="weapon",DisplayName="Beute",Kind=RpgItemKind.Equipment,Slot=EquipmentSlot.Weapon,Description=new string('x',1000)});
+            return new(true);
+        },default);
+        var status=await executor.ExecuteAsync(Envelope(ActionApiFixture.Intent("status","{}")),default);
+        Assert.True(status.Success);Assert.NotNull(status.DataJson);
+        foreach(var offset in new[]{0,840}){
+            var page=await executor.ExecuteAsync(Envelope(ActionApiFixture.Intent("inventory",JsonSerializer.Serialize(new{offset=offset.ToString()}))),default);
+            Assert.True(page.Success);
+            using var doc=JsonDocument.Parse(page.DataJson!);
+            Assert.Equal(851,doc.RootElement.GetProperty("total").GetInt32());
+            Assert.Equal(offset==0?"ring-owned":"loot-839",doc.RootElement.GetProperty("items")[0].GetProperty("InstanceId").GetString());
+        }
+        Assert.Equal(851,(await points.GetProfileAsync("1001",default)).Entry.Rpg.Inventory.Count);
+    }
     [Fact]public async Task Large_inventory_status_keeps_authoritative_stats_and_profile()
     {
         var executor=await SeedAsync();

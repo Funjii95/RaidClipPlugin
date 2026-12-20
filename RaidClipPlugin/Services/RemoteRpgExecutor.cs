@@ -112,6 +112,11 @@ internal sealed partial class RemoteRpgExecutor(ViewerPointStore points,Func<Min
             var current=(await points.GetProfileAsync(e.UserId,ct)).Entry;
             return new(result.Success,result.Success?"applied":"rule_rejected",result.Message,JsonSerializer.Serialize(await MinigameDataAsync(current,ct)));
         }
+        if(e.Intent.Kind=="inventory" && e.Intent.Arguments.TryGetProperty("offset",out var offset)){
+            var items=account.Rpg.Inventory;
+            var page=items.Skip(int.Parse(offset.GetString()!)).Take(40).ToArray();
+            return new(true,"read","Beute geladen.",JsonSerializer.Serialize(new{items=page,total=items.Count,revision=account.UpdatedAt}));
+        }
         if(e.Intent.Kind is "status" or "inventory" or "sets" or "perks"){
             var projection=SnapshotValidation.ValidateLocalSource(new(1,channel,e.UserId,1,Guid.NewGuid(),DateTimeOffset.UtcNow,SnapshotKind.Upsert,JsonSerializer.Serialize(account)),channel).AccountJson!;
             return new(true,"read","Aktueller Plugin-Stand.",JsonSerializer.Serialize(new{profile=JsonDocument.Parse(projection).RootElement.Clone(),stats=CharacterStatService.Calculate(account.Rpg,rpg,RpgActivity.Boss),sets=RpgSetService.Progress(account.Rpg,rpg)}));
